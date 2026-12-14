@@ -17,11 +17,11 @@
         "email": "support@flownative.com"
     },
     "require": {
-        "neos/flow": "^8.0 || ^9.0",
-        "neos/cache": "^8.0 || ^9.0",
+        "neos/flow": "^8.3 || ^9.0",
+        "neos/cache": "^8.3 || ^9.0",
         "ext-zlib": "*",
-        "predis/predis": "^2.0",
-        "php": "^8.2"
+        "predis/predis": "^3.8.1",
+        "php": "^8.3"
     },
     "require-dev": {
         "phpunit/phpunit": "^10.5 || ^11.5"
