@@ -14,9 +14,7 @@ namespace Flownative\RedisSentinel\Command;
  */
 
 use Flownative\RedisSentinel\RedisBackend;
-use Neos\Cache\Backend\IterableMultiBackend;
 use Neos\Cache\Backend\MultiBackend;
-use Neos\Cache\Backend\TaggableMultiBackend;
 use Neos\Cache\EnvironmentConfiguration;
 use Neos\Cache\Exception\NoSuchCacheException;
 use Neos\Cache\Frontend\StringFrontend;
@@ -117,11 +115,11 @@ class RedisSentinelCommandController extends CommandController
         }
 
         $cacheBackend = $cache->getBackend();
-        $backendConfiguration = $cacheConfigurations[$cacheIdentifier]['backendOptions'];
+        $backendOptions = $cacheConfigurations[$cacheIdentifier]['backendOptions'] ?? [];
 
         if ($cacheBackend instanceof MultiBackend || (
                 strpos(get_class($cacheBackend), 'MultiBackend') !== false &&
-                is_array($backendConfiguration['backendConfigurations'])
+                is_array($backendOptions['backendConfigurations'] ?? null)
             )) {
             $this->output('Multi Backend detected, looking up actual cache ');
 
@@ -134,9 +132,10 @@ class RedisSentinelCommandController extends CommandController
             $cacheBackend = null;
             foreach ($cacheConfigurations[$cacheIdentifier]['backendOptions']['backendConfigurations'] as $backendConfiguration) {
                 if ($backendConfiguration['backend'] === RedisBackend::class) {
+                    $backendOptions = $backendConfiguration['backendOptions'] ?? [];
                     $cacheBackend = new RedisBackend(
                         new EnvironmentConfiguration('Redis Sentinel Connectivity Test', FLOW_PATH_DATA, PHP_MAXPATHLEN),
-                        $backendConfiguration['backendOptions']
+                        $backendOptions
                     );
                     $cache = new StringFrontend($cacheIdentifier, $cacheBackend);
                     break;
@@ -154,15 +153,16 @@ class RedisSentinelCommandController extends CommandController
 
         $this->output('Initializing client ');
         try {
+            // The defaults mirror those of RedisBackend, so that the check uses the same connection as the cache
             $client = $this->getRedisClient(
-                $backendConfiguration['backendOptions']['sentinels'] ?? [],
-                $backendConfiguration['backendOptions']['password'] ?? '',
-                $backendConfiguration['backendOptions']['service'] ?? '',
-                $backendConfiguration['backendOptions']['hostname'] ?? '',
-                $backendConfiguration['backendOptions']['port'] ? (int)$backendConfiguration['backendOptions']['port'] : 6379,
-                $backendConfiguration['backendOptions']['database'] ? (int)$backendConfiguration['backendOptions']['database'] : 1,
-                $backendConfiguration['backendOptions']['timeout'] ? (int)$backendConfiguration['backendOptions']['timeout'] : 10,
-                $backendConfiguration['backendOptions']['readWriteTimeout'] ? (int)$backendConfiguration['backendOptions']['readWriteTimeout'] : 10,
+                $backendOptions['sentinels'] ?? [],
+                $backendOptions['password'] ?? '',
+                $backendOptions['service'] ?? 'mymaster',
+                $backendOptions['hostname'] ?? '127.0.0.1',
+                (int)($backendOptions['port'] ?? 6379),
+                (int)($backendOptions['database'] ?? 0),
+                (float)($backendOptions['timeout'] ?? 5),
+                (float)($backendOptions['readWriteTimeout'] ?? 1),
             );
             $this->outputLine('<success>✔</success>');
 
@@ -195,8 +195,8 @@ class RedisSentinelCommandController extends CommandController
                 $this->outputLine('<error>%s</error>', [$throwable->getMessage()]);
 
                 if (str_contains($throwable->getMessage(), 'AUTH')) {
-                    $usesPassword = empty(!isset($sentinelConnection) || $sentinelConnection->getParameters()->password);
-                    if ($usesPassword) {
+                    // getRedisClient() passes the backend password on to each Sentinel
+                    if (empty($backendOptions['password'])) {
                         $this->outputLine('Note: There was <u>no Sentinel password</u> defined in the backend options of this cache backend');
                         $this->outputLine();
                     } else {
@@ -216,8 +216,7 @@ class RedisSentinelCommandController extends CommandController
             $this->outputLine('<error>%s</error>', [$throwable->getMessage()]);
 
             if (str_contains($throwable->getMessage(), 'AUTH')) {
-                $usesPassword = (empty($backendConfiguration['backendOptions']['password']));
-                if ($usesPassword) {
+                if (empty($backendOptions['password'])) {
                     $this->outputLine('Note: There was <u>no password</u> defined in the backend options of this cache backend');
                     $this->outputLine();
                 } else {
@@ -226,7 +225,7 @@ class RedisSentinelCommandController extends CommandController
             }
 
             /** @noinspection ForgottenDebugOutputInspection */
-            var_export($backendConfiguration['backendOptions']);
+            var_export($backendOptions);
             $this->outputLine();
             exit(1);
         }
@@ -297,7 +296,7 @@ class RedisSentinelCommandController extends CommandController
         $this->outputLine('<success>Everything seems to work</success>');
     }
 
-    private function getRedisClient(array|string $sentinels, string $password, string $service, string $hostname, int $port, int $database, int $timeout, int $readWriteTimeout): Client
+    private function getRedisClient(array|string $sentinels, string $password, string $service, string $hostname, int $port, int $database, float $timeout, float $readWriteTimeout): Client
     {
         $options = [
             'parameters' => [
